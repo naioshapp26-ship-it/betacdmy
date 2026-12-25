@@ -1315,8 +1315,9 @@ const App: React.FC = () => {
     }, [handleUserUpdate]);
 
     useEffect(() => {
+        // Reload after sign-in/out: the server returns only what this user may see
         fetchPlatformData();
-    }, [fetchPlatformData]);
+    }, [fetchPlatformData, user?.id]);
 
     useEffect(() => {
         if (user?.id) {
@@ -3036,7 +3037,6 @@ const App: React.FC = () => {
             { value: UserRole.STUDENT, label: t.signupRoleStudent || 'Student' },
             { value: UserRole.MEMBER, label: t.signupRoleMember || 'Member' },
             { value: UserRole.INSTRUCTOR, label: t.signupRoleInstructor || 'Instructor' },
-            { value: UserRole.ADMIN, label: t.signupRoleAdmin || 'Admin' },
             { value: UserRole.VISITOR, label: t.signupRoleVisitor || 'Visitor' }
         ], [t]);
 

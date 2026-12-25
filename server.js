@@ -31,6 +31,7 @@ import { resolveSeoForPath } from './backend/dist/services/seo-resolver.js';
 import { loginRateLimiter, tenantApiRateLimiter, generalApiRateLimiter } from './backend/dist/middleware/rate-limiter.js';
 import { requireTenantPool, blockSuperAdminOnTenant } from './backend/dist/middleware/tenant-isolation-guard.js';
 import { requireAuth, optionalAuth, requireRole, requireSelfOrAdmin, requireTenantAdmin, generateAccessToken } from './backend/dist/middleware/auth.middleware.js';
+import { registerApiGuards, filterBootstrapForViewer, visibleUser } from './api-access.js';
 import { requirePermission, requireAnyPermission, isAdmin, canAccessResource } from './backend/dist/middleware/rbac.middleware.js';
 import * as authController from './backend/dist/controllers/auth.controller.js';
 import { forgotPassword, resetPassword } from './backend/dist/controllers/password-reset.controller.js';
@@ -741,6 +742,9 @@ app.use('/api', (req, res, next) => {
   }
   generalApiRateLimiter(req, res, next);
 });
+
+// Must stay above every /api route it protects
+registerApiGuards(app, { requireAuth, requireRole });
 
 const provisioningService = new ProvisioningService();
 const superAdminRouter = createSuperAdminRouter();
@@ -3774,7 +3778,7 @@ const normalizeUserRole = (value) => {
   return value.trim().toUpperCase();
 };
 
-const SELF_REGISTRATION_ROLES = new Set(['STUDENT', 'MEMBER', 'INSTRUCTOR', 'ADMIN', 'SUPER_ADMIN', 'VISITOR']);
+const SELF_REGISTRATION_ROLES = new Set(['STUDENT', 'MEMBER', 'INSTRUCTOR', 'VISITOR']);
 
 const isAdminLikeRole = (value) => {
   const normalized = normalizeUserRole(value);
@@ -5678,7 +5682,7 @@ const fetchLiveClasses = async ({ instructorId, studentId, liveClassId } = {}) =
   return result.rows.map(mapLiveClassRow);
 };
 
-app.get('/api/bootstrap', optionalTenantResolver, async (req, res) => {
+app.get('/api/bootstrap', optionalTenantResolver, optionalAuth, async (req, res) => {
   // console.log('\n========== BOOTSTRAP REQUEST START ==========');
   // console.log('Timestamp:', new Date().toISOString());
   
@@ -5904,7 +5908,7 @@ app.get('/api/bootstrap', optionalTenantResolver, async (req, res) => {
       }
     }
 
-    res.json({
+    res.json(filterBootstrapForViewer({
       courses: Array.from(coursesMap.values()),
       blogPosts: posts.rows.map((row) => {
         const safeImage = resolveBlogImageResponse(row.image, row.uploaded_image_path);
@@ -5971,7 +5975,7 @@ app.get('/api/bootstrap', optionalTenantResolver, async (req, res) => {
       creditRedemptions: creditRedemptions.rows.map(mapCreditRedemptionRow),
       livePlatformConfig,
       paymentGatewayConfig: sanitizePaymentGatewayConfigForClient(paymentGatewayConfig)
-    });
+    }, req.user));
     
     // console.log('Bootstrap response sent successfully');
     // console.log('========== BOOTSTRAP REQUEST END ==========\n');
@@ -6674,6 +6678,23 @@ app.post('/api/users', optionalAuth, async (req, res) => {
       ]
     );
 
+    if (isSelfRegistration) {
+      // The app treats a new account as signed in, so give it a real session
+      const created = insert.rows[0];
+      res.cookie('accessToken', generateAccessToken({
+        userId: created.id,
+        email: created.email,
+        role: normalizedRole,
+        tenantId: req.tenant?.id,
+        isTenantAdmin: false
+      }), {
+        httpOnly: true,
+        secure: process.env.NODE_ENV === 'production',
+        sameSite: 'lax',
+        maxAge: 7 * 24 * 60 * 60 * 1000
+      });
+    }
+
     res.status(201).json(mapUserRow(insert.rows[0]));
   } catch (error) {
     console.error('Create user error', error);
@@ -6777,14 +6798,14 @@ app.get('/api/users', async (req, res) => {
     // Use tenant pool if available, otherwise use default pool
     const targetPool = req.tenantPool || pool;
     const result = await targetPool.query('SELECT * FROM users ORDER BY LOWER(name)');
-    res.json(result.rows.map(mapUserRow));
+    res.json(result.rows.map((row) => visibleUser(mapUserRow(row), req.user)));
   } catch (error) {
     console.error('Users fetch error', error);
     res.status(500).json({ error: 'Failed to load users' });
   }
 });
 
-app.get('/api/users/:userId/progress', async (req, res) => {
+app.get('/api/users/:userId/progress', optionalAuth, async (req, res) => {
   const { userId } = req.params;
   if (!userId) {
     return res.status(400).json({ error: 'userId is required' });
@@ -6813,7 +6834,7 @@ app.get('/api/users/:userId/progress', async (req, res) => {
       courseProgress: records,
       averageProgress,
       streak: userResult.rows[0].streak || 0,
-      user: mapUserRow(userResult.rows[0])
+      user: visibleUser(mapUserRow(userResult.rows[0]), req.user)
     });
   } catch (error) {
     console.error('User progress fetch error', error);
