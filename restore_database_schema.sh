@@ -5,8 +5,7 @@
 
 set -e
 
-DB_URL="postgresql://postgres:mFGpKOkbDuXpwmTovAihPtlujXRIXqst@shortline.proxy.rlwy.net:25275/railway"
-export PGPASSWORD="mFGpKOkbDuXpwmTovAihPtlujXRIXqst"
+DB_URL="${DATABASE_URL:?Set DATABASE_URL}"
 
 echo "========================================="
 echo "Database Schema Restoration Script"

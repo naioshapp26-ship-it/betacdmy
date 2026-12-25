@@ -22,3 +22,11 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Secrets, database dumps and terminal output: never commit
+/data/*.sql
+Key.txt
+*.dump
+*.sql.gz
+cookies*.txt
+*_env.txt
