@@ -42,6 +42,11 @@ self.addEventListener('fetch', (event) => {
   const isSameOrigin = requestUrl.origin === self.location.origin;
   const isApiRequest = isSameOrigin && (requestUrl.pathname.startsWith('/api/') || requestUrl.pathname.startsWith('/saas/api/'));
 
+  // تسجيلات صوت نايوش: من الشبكة دائماً حتى تظهر التسجيلات الجديدة
+  if (isSameOrigin && requestUrl.pathname.startsWith('/naiosh-voice/')) {
+    return;
+  }
+
   if (isApiRequest) {
     event.respondWith(
       fetch(request).catch(() => caches.match(request))

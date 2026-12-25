@@ -6,7 +6,7 @@
  */
 
 import React, { useState, useEffect } from 'react';
-import { X, BookOpen, Info, Lightbulb, CheckCircle } from 'lucide-react';
+import { X, BookOpen, Info, Lightbulb, CheckCircle, Volume2, Pause } from 'lucide-react';
 import { ViewState } from '../types';
 
 interface GuideContent {
@@ -1812,6 +1812,39 @@ export const PageGuide: React.FC<PageGuideProps> = ({ currentView, currentPath, 
 
   const content = getGuideContent();
 
+  // الاستماع بصوت نايوش: يظهر الزر فقط إذا كان لهذه الصفحة تسجيل
+  const [voiceReady, setVoiceReady] = useState(false);
+  const [voiceState, setVoiceState] = useState<'idle' | 'playing' | 'paused'>('idle');
+  const naioshVoice = (window as any).NaioshVoice as { ready: Promise<void>; has: (t: string) => boolean } | undefined;
+  const guideSpeech = [
+    content.title,
+    content.description,
+    ...content.sections.flatMap((s) => [s.title, ...s.items]),
+  ].map((t) => (/[.!?؟]$/.test(t) ? t : `${t}.`)).join(' ');
+
+  useEffect(() => {
+    let live = true;
+    naioshVoice?.ready.then(() => { if (live) setVoiceReady(true); });
+    return () => { live = false; };
+  }, [naioshVoice]);
+
+  useEffect(() => {
+    setVoiceState('idle');
+    return () => { if (naioshVoice) window.speechSynthesis?.cancel(); };
+  }, [guideSpeech, isOpen, naioshVoice]);
+
+  const canListen = voiceReady && !!naioshVoice?.has(guideSpeech);
+  const toggleListen = () => {
+    const synth = window.speechSynthesis;
+    if (voiceState === 'playing') { synth.pause(); setVoiceState('paused'); return; }
+    if (voiceState === 'paused') { synth.resume(); setVoiceState('playing'); return; }
+    const u = new SpeechSynthesisUtterance(guideSpeech);
+    u.onend = u.onerror = () => setVoiceState('idle');
+    synth.cancel();
+    synth.speak(u);
+    setVoiceState('playing');
+  };
+
   // Handle opening the panel
   const openPanel = () => {
     setIsOpen(true);
@@ -1907,6 +1940,18 @@ export const PageGuide: React.FC<PageGuideProps> = ({ currentView, currentPath, 
 
           {/* Content */}
           <div className="px-6 py-6 space-y-6">
+            {canListen && (
+              <button
+                type="button"
+                onClick={toggleListen}
+                className="flex w-full items-center justify-center gap-2 rounded-full bg-red-800 px-4 py-3 font-semibold text-white hover:bg-red-900 focus:outline-none focus:ring-2 focus:ring-red-400"
+              >
+                {voiceState === 'playing' ? <Pause className="h-5 w-5" /> : <Volume2 className="h-5 w-5" />}
+                {language === 'ar'
+                  ? (voiceState === 'playing' ? 'إيقاف مؤقت' : voiceState === 'paused' ? 'متابعة' : 'استمع للدليل')
+                  : (voiceState === 'playing' ? 'Pause' : voiceState === 'paused' ? 'Resume' : 'Listen')}
+              </button>
+            )}
             {content.sections.map((section, index) => (
               <div
                 key={index}
