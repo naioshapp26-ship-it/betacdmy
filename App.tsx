@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef, lazy, Suspense } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { ViewState, UserRole, User, Course, RewardsConfig, BlogPost, PaymentRecord, AttendanceRecord, Certificate, Discount, Notification, LiveClass, StaticPageContent, CreditTransaction, CreditRedemptionOption, CreditRedemption, CourseProgress, RewardGrantRequest, LivePlatformConfig, PaymentGatewayConfig, NotificationCategory, TenantAppearanceConfig, TenantBrandingConfig, InstructorPayout, CourseCategory, AdAnnouncement } from './types';
-import { REWARDS_CONFIG, BRAND_LOGO_PATH } from './constants';
+import { REWARDS_CONFIG, BRAND_LOGO_PATH, getBrandName } from './constants';
 import { Menu, X, LogOut, Bell, Globe, Coins, GraduationCap, Briefcase, CalendarDays, BookOpen, Video, MessageSquare, Sparkles, CheckCircle, AlertCircle, Download, Eye, EyeOff, ArrowLeft, ArrowRight, Facebook, Instagram, Linkedin, Youtube } from 'lucide-react';
 import { getErrorMessage } from './utils/errorMessages';
 import { translations } from './translations';
@@ -82,10 +82,10 @@ const Footer: React.FC<{t: any; setView?: (view: ViewState) => void; branding?: 
     const logoSrc = (branding?.logoUrl && branding.logoUrl.trim()) || BRAND_LOGO_PATH;
     const parsedHome = useMemo(() => parseHomePageContent(homePageContent?.content), [homePageContent?.content]);
     const footerConfig = parsedHome.footer;
-    const footerCopy = (footerConfig.copyrightText && footerConfig.copyrightText.trim()) || (branding?.footerText && branding.footerText.trim()) || `© ${currentYear} Betacademy Inc. ${t.rightsReserved || ''}`;
-    const footerDescription = (footerConfig.description && footerConfig.description.trim()) || 'Empowering the next generation of learners with AI-driven education tools.';
-    const contactEmail = (footerConfig.contactEmail && footerConfig.contactEmail.trim()) || 'hello@betacademy.edu';
-    const contactPhone = (footerConfig.contactPhone && footerConfig.contactPhone.trim()) || '+1 (555) 123-4567';
+    const footerCopy = (footerConfig.copyrightText && footerConfig.copyrightText.trim()) || (branding?.footerText && branding.footerText.trim()) || `© ${currentYear} ${getBrandName(t?.lang)}. ${t.rightsReserved || ''}`;
+    const footerDescription = (footerConfig.description && footerConfig.description.trim()) || (t?.lang === 'ar' ? 'منصة تدريب رقمية تجمع الدورات والتقييم والمتابعة وشهادات الإتمام في مكان واحد.' : 'A digital training platform that brings courses, assessment, follow-up and completion certificates together.');
+    const contactEmail = (footerConfig.contactEmail && footerConfig.contactEmail.trim()) || '';
+    const contactPhone = (footerConfig.contactPhone && footerConfig.contactPhone.trim()) || '';
     const socialLinks = (footerConfig.socialLinks || []).filter((item) => (item?.url || '').trim());
     const footerBackgroundColor = (branding?.footerBackgroundColor && branding.footerBackgroundColor.trim()) || '';
     const footerUsesCustomColor = Boolean(footerBackgroundColor);
@@ -109,7 +109,7 @@ const Footer: React.FC<{t: any; setView?: (view: ViewState) => void; branding?: 
                 <div className="grid grid-cols-1 md:grid-cols-4 gap-12 mb-12">
                     <div className="col-span-1 md:col-span-1">
                         <div className="flex items-center mb-4">
-                            <img src={logoSrc} alt="Betacademy Logo" className="h-20 w-20 object-contain" />
+                            <img src={logoSrc} alt={getBrandName(t?.lang)} className="h-20 w-20 object-contain" />
                         </div>
                         <p className="text-sm text-white/70 leading-relaxed">
                             {footerDescription}
@@ -143,10 +143,11 @@ const Footer: React.FC<{t: any; setView?: (view: ViewState) => void; branding?: 
                 </div>
 
                 <div>
-                    <h3 className="font-bold text-white mb-4">Contact</h3>
+                    <h3 className="font-bold text-white mb-4">{t?.lang === 'ar' ? 'التواصل' : 'Contact'}</h3>
                     <ul className="space-y-2 text-sm text-white/70">
-                        <li>{contactEmail}</li>
-                        <li>{contactPhone}</li>
+                        {contactEmail && <li><a href={`mailto:${contactEmail}`} className="hover:text-white">{contactEmail}</a></li>}
+                        {contactPhone && <li><a href={`tel:${contactPhone.replace(/[^\d+]/g, '')}`} dir="ltr" className="hover:text-white">{contactPhone}</a></li>}
+                        {!contactEmail && !contactPhone && <li><Link to="/contact-us" className="hover:text-white">{t.contactUs}</Link></li>}
                         {socialLinks.length > 0 && (
                             <li className="pt-2">
                                 <div className="flex gap-3 mt-2">
@@ -752,7 +753,7 @@ const App: React.FC = () => {
             const homeTenantTitle = tenantSubdomain && experiencePath === '/' && tenantDisplayName
                 ? tenantDisplayName
                 : '';
-            const title = homeTenantTitle || payloadTitle || dynamic.title || tenantDisplayName || 'Betacademy';
+            const title = homeTenantTitle || payloadTitle || dynamic.title || tenantDisplayName || getBrandName(lang);
             const description = payload?.description || dynamic.description || '';
             const keywords = payload?.keywords || '';
             const canonical = payload?.canonical_url || window.location.href;
@@ -2378,7 +2379,7 @@ const App: React.FC = () => {
                                 </button>
                             )}
                             <div className="flex-shrink-0 flex items-center cursor-pointer" onClick={() => setView(ViewState.HOME)}>
-                                <img src={logoSrc} alt="Betacademy Logo" className="h-14 w-14 sm:h-20 sm:w-20 object-contain" />
+                                <img src={logoSrc} alt={getBrandName(t?.lang)} className="h-14 w-14 sm:h-20 sm:w-20 object-contain" />
                             </div>
                             <div className="hidden sm:ms-6 sm:flex sm:space-x-8 space-s-8">
                                 {navItems.map(({ view: navView, label }) => {
@@ -3213,7 +3214,7 @@ const App: React.FC = () => {
               setPlatformUsers(prev => [createdUser, ...prev]);
               handleUserUpdate(createdUser);
               setView(ViewState.DASHBOARD);
-              console.info(lang === 'ar' ? 'مرحباً بك في Betacademy!' : 'Welcome to Betacademy!');
+              console.info(lang === 'ar' ? 'مرحباً بك في أكاديمية نايوش!' : 'Welcome to Naiosh Academy!');
           } catch (error) {
               const fallbackMessage = getErrorMessage('errors.apiRequestFailed', lang as 'en' | 'ar', 'Failed to create account');
               notify('error', error instanceof Error ? error.message : fallbackMessage);
@@ -3958,10 +3959,10 @@ const App: React.FC = () => {
                     </div>
                     <div>
                         <h3 id="pwa-install-title" className="text-lg font-bold text-zinc-900">
-                            {t.installAppTitle || 'Install Betacademy'}
+                            {t.installAppTitle || 'Install Naiosh Academy'}
                         </h3>
                         <p id="pwa-install-description" className="mt-1 text-sm text-zinc-600">
-                            {t.installAppDescription || 'Install Betacademy on your device for faster access and offline-friendly support.'}
+                            {t.installAppDescription || 'Install Naiosh Academy on your device for faster access and offline-friendly support.'}
                         </p>
                     </div>
                 </div>

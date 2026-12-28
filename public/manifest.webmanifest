@@ -1,7 +1,7 @@
 {
-  "name": "Betacademy",
-  "short_name": "Betacademy",
-  "description": "Betacademy LMS progressive web app",
+  "name": "أكاديمية نايوش | Naiosh Academy",
+  "short_name": "أكاديمية نايوش",
+  "description": "أكاديمية نايوش: دورات تدريبية وشهادات إتمام",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

@@ -4128,7 +4128,7 @@ const mapAdsDisplaySettingsRow = (row) => ({
   statUsersLabel: row.stat_users_label || '',
   statSatisfactionLabel: row.stat_satisfaction_label || '',
   statSupportLabel: row.stat_support_label || '',
-  statSupportValue: row.stat_support_value || '24/7',
+  statSupportValue: row.stat_support_value || '',
   homepagePromoEnabled: Boolean(row.homepage_promo_enabled),
   homepagePromoType: row.homepage_promo_type || 'image',
   homepagePromoMediaUrl: row.homepage_promo_media_url || '',
@@ -9158,7 +9158,7 @@ app.get('/api/ads/stats', optionalTenantResolver, async (req, res) => {
     await ensureAdsSchema(targetPool);
     const [adsCountResult, usersCountResult, settingsResult] = await Promise.all([
       targetPool.query(`SELECT COUNT(*)::int AS count FROM ads WHERE status = 'PUBLISHED'`),
-      targetPool.query('SELECT COUNT(*)::int AS count FROM users'),
+      targetPool.query(`SELECT COUNT(*)::int AS count FROM users WHERE LOWER(email) NOT LIKE '%@naiosh.local'`),
       targetPool.query('SELECT * FROM ads_display_settings ORDER BY updated_at DESC LIMIT 1')
     ]);
     const adsCount = adsCountResult.rows[0]?.count || 0;
@@ -9167,8 +9167,7 @@ app.get('/api/ads/stats', optionalTenantResolver, async (req, res) => {
     res.json({
       adsCount,
       usersCount,
-      satisfactionRate: 98,
-      supportAvailability: settings?.statSupportValue || '24/7'
+      supportAvailability: settings?.statSupportValue || ''
     });
   } catch (error) {
     console.error('Ads stats error', error);
@@ -9650,7 +9649,7 @@ app.put('/api/admin/ads-display-settings', optionalTenantResolver, requireAuth, 
         payload.statUsersLabel || null,
         payload.statSatisfactionLabel || null,
         payload.statSupportLabel || null,
-        payload.statSupportValue || '24/7',
+        payload.statSupportValue || null,
         Boolean(payload.homepagePromoEnabled),
         payload.homepagePromoType || 'image',
         payload.homepagePromoMediaUrl || null,
@@ -12328,12 +12327,13 @@ app.get('*', async (req, res) => {
     const tenantDescriptionText = typeof tenantDescription === 'string' ? tenantDescription.trim() : '';
     const tenantName = (typeof req.tenant?.company_name === 'string' ? req.tenant.company_name.trim() : '')
       || (typeof req.tenant?.subdomain === 'string' ? req.tenant.subdomain.trim() : '');
+    const platformName = lang === 'ar' ? 'أكاديمية نايوش' : 'Naiosh Academy';
     const defaults = {
-      title: tenantName || 'Betacademy',
+      title: tenantName || platformName,
       description: tenantDescriptionText
         ? tenantDescriptionText
         : undefined,
-      siteName: tenantName || 'Betacademy',
+      siteName: tenantName || platformName,
       imageUrl: requestBrandImage,
       indexable: true
     };

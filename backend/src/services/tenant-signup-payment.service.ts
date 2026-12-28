@@ -316,7 +316,7 @@ export class TenantSignupPaymentService {
           },
         ],
         application_context: {
-          brand_name: 'BetaCademy',
+          brand_name: 'Naiosh Academy',
           landing_page: 'NO_PREFERENCE',
           user_action: 'PAY_NOW',
           return_url: `${frontendBaseUrl}/saas/signup?payment=success&tenant_id=${tenantId}`,

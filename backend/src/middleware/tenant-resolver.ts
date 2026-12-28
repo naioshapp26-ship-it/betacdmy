@@ -148,7 +148,7 @@ const sendTenantErrorPage = (res: Response, statusCode: number, title: string, m
         ${additionalInfo ? `<div class="additional-info">${additionalInfo}</div>` : ''}
         <div class="contact-section">
             <p class="contact-text">يرجى التواصل معنا للحصول على مزيد من المعلومات</p>
-            <a href="https://www.betacdmy.com/contact-us" class="contact-button">تواصل معنا</a>
+            <a href="https://www.naioshacademy.com/contact-us" class="contact-button">تواصل معنا</a>
         </div>
     </div>
 </body>

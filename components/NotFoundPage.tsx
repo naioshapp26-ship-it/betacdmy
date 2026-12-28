@@ -54,14 +54,12 @@ const NotFoundPage: React.FC<NotFoundPageProps> = ({ t, lang, onBack }) => {
             <Home className="h-5 w-5" />
             {lang === 'ar' ? 'الصفحة الرئيسية' : 'Go Home'}
           </Link>
-          <a
-            href="https://betacdmy.com.vendoworld.com/contact-us"
-            target="_blank"
-            rel="noopener noreferrer"
+          <Link
+            to="/contact-us"
             className="inline-flex items-center gap-2 px-6 py-3 rounded-lg border-2 border-red-600 text-red-600 font-semibold hover:bg-red-50 transition-colors"
           >
             {lang === 'ar' ? 'تواصل معنا' : 'Contact Us'}
-          </a>
+          </Link>
         </div>
 
         {/* Helpful Links */}

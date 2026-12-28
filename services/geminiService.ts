@@ -128,7 +128,7 @@ export const generateChatResponse = async (
 
   if (config?.aiProvider && config.aiProvider === 'openai') {
     try {
-      const systemContent = `You are a helpful assistant for Betacademy. You help students and instructors.\nIMPORTANT: You MUST reply in ${language === 'ar' ? 'Arabic' : 'English'}.`;
+      const systemContent = `You are a helpful assistant for Naiosh Academy. You help students and instructors.\nIMPORTANT: You MUST reply in ${language === 'ar' ? 'Arabic' : 'English'}.`;
       const messages = [
         { role: 'system', content: systemContent },
         ...history.map((entry) => ({
@@ -179,7 +179,7 @@ export const generateChatResponse = async (
     // Convert history to string format for context
     const historyText = history.map(h => `${h.role === 'user' ? 'User' : 'Model'}: ${h.parts}`).join('\n');
     
-    const prompt = `System: You are a helpful assistant for Betacademy. You help students and instructors.
+    const prompt = `System: You are a helpful assistant for Naiosh Academy. You help students and instructors.
     IMPORTANT: You MUST reply in ${language === 'ar' ? 'Arabic' : 'English'}.
     
     Conversation History:
@@ -664,7 +664,7 @@ export const createLiveSession = async (
       model: liveModel,
         config: {
             responseModalities: [Modality.AUDIO],
-            systemInstruction: `You are a friendly voice assistant for Betacademy. Keep answers concise and helpful. Speak in ${language === 'ar' ? 'Arabic' : 'English'}.`,
+            systemInstruction: `You are a friendly voice assistant for Naiosh Academy. Keep answers concise and helpful. Speak in ${language === 'ar' ? 'Arabic' : 'English'}.`,
             inputAudioTranscription: {}, 
             outputAudioTranscription: {},
         },

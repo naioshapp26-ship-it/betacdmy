@@ -30,7 +30,7 @@ const DEFAULT_SETTINGS: AdsDisplaySettings = {
   statUsersLabel: '',
   statSatisfactionLabel: '',
   statSupportLabel: '',
-  statSupportValue: '24/7',
+  statSupportValue: '',
   homepagePromoEnabled: false,
   homepagePromoType: 'image',
   homepagePromoMediaUrl: '',
@@ -901,7 +901,6 @@ const AdsManagement: React.FC<{ t?: any; lang?: 'ar' | 'en' }> = ({ t, lang = 'e
           <div className="grid grid-cols-2 gap-2">
             <input className="border border-zinc-300 rounded-lg p-2.5" value={settings.statAdsLabel} onChange={(e) => setSettings((prev) => ({ ...prev, statAdsLabel: e.target.value }))} placeholder={lang === 'ar' ? 'عنوان إحصائية الإعلانات' : 'Ads stat label'} />
             <input className="border border-zinc-300 rounded-lg p-2.5" value={settings.statUsersLabel} onChange={(e) => setSettings((prev) => ({ ...prev, statUsersLabel: e.target.value }))} placeholder={lang === 'ar' ? 'عنوان إحصائية المستخدمين' : 'Users stat label'} />
-            <input className="border border-zinc-300 rounded-lg p-2.5" value={settings.statSatisfactionLabel} onChange={(e) => setSettings((prev) => ({ ...prev, statSatisfactionLabel: e.target.value }))} placeholder={lang === 'ar' ? 'عنوان نسبة الرضا' : 'Satisfaction stat label'} />
             <input className="border border-zinc-300 rounded-lg p-2.5" value={settings.statSupportLabel} onChange={(e) => setSettings((prev) => ({ ...prev, statSupportLabel: e.target.value }))} placeholder={lang === 'ar' ? 'عنوان الدعم الفني' : 'Support stat label'} />
           </div>
           <input className="w-full border border-zinc-300 rounded-lg p-2.5" value={settings.statSupportValue} onChange={(e) => setSettings((prev) => ({ ...prev, statSupportValue: e.target.value }))} placeholder={lang === 'ar' ? 'قيمة الدعم الفني' : 'Support value'} />
