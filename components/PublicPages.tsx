@@ -7,6 +7,7 @@ import { parseServicesPageContent } from '../utils/servicesPage';
 import { parseHomePageContent } from '../utils/homePage';
 import { ArrowRight, ArrowLeft, Star, Check, Users, Award, Zap, Brain, Globe, ChevronDown, Sparkles, Play, BookOpen, CreditCard, Lock, CheckCircle, Share2, Twitter, Facebook, Linkedin, Link as LinkIcon, X, Clock, MapPin, Briefcase, Building, User as UserIcon, Mail, Phone, Send, Paperclip, RefreshCw, Upload, Eye, EyeOff } from 'lucide-react';
 import { parseCareerJobs, DEFAULT_CAREER_APPLY_TEXT } from '../utils/career';
+import { goToHub, HUB_MEMBERSHIP_NEXT, type HubSsoState } from '../utils/hubSso';
 import PhoneInput, { parsePhoneValue, type PhoneValue } from './PhoneInput';
 
 interface PublicProps {
@@ -1360,7 +1361,7 @@ export const FeaturedCourses: React.FC<PublicProps> = ({ t, setView, user, setSe
     );
 };
 
-export const FreelancerMembershipSection: React.FC<PublicProps> = ({ t }) => {
+export const FreelancerMembershipSection: React.FC<PublicProps & { hub?: HubSsoState | null }> = ({ t, hub }) => {
     const isArabic = t?.lang === 'ar';
     const [freelancerSubmitting, setFreelancerSubmitting] = useState(false);
     const [membershipSubmitting, setMembershipSubmitting] = useState(false);
@@ -1391,6 +1392,19 @@ export const FreelancerMembershipSection: React.FC<PublicProps> = ({ t }) => {
         confirmPassword: ''
     });
     const [membershipPhone, setMembershipPhone] = useState<PhoneValue>(parsePhoneValue(''));
+
+    // Main site: the account itself is created at NAIOSH Hub; this form only completes the membership.
+    const hubIdentity = hub?.identity ?? null;
+    const needsHubFirst = Boolean(hub?.required && !hubIdentity);
+    const membershipFormRef = useRef<HTMLFormElement>(null);
+    useEffect(() => {
+        if (!hubIdentity) return;
+        setMembershipData(prev => ({ ...prev, name: prev.name || hubIdentity.name, email: hubIdentity.email }));
+        setMembershipPhone(prev => (prev.number ? prev : parsePhoneValue(hubIdentity.phone)));
+        if (`${window.location.pathname}${window.location.search}` === HUB_MEMBERSHIP_NEXT) {
+            membershipFormRef.current?.scrollIntoView({ block: 'center' });
+        }
+    }, [hubIdentity]);
 
     const requiredMessage = t?.validationRequired || (isArabic ? 'هذا الحقل مطلوب.' : 'This field is required.');
     const invalidEmailMessage = t?.errors?.validationInvalidEmail || (isArabic ? 'يرجى إدخال بريد إلكتروني صحيح.' : 'Please enter a valid email address.');
@@ -1474,14 +1488,17 @@ export const FreelancerMembershipSection: React.FC<PublicProps> = ({ t }) => {
     const handleMembershipSubmit = async (event: React.FormEvent) => {
         event.preventDefault();
         setMembershipMessage(null);
+        if (needsHubFirst) {
+            goToHub('register', HUB_MEMBERSHIP_NEXT);
+            return;
+        }
 
         if (
             !membershipData.name.trim() ||
             !membershipData.email.trim() ||
             !membershipPhone.number.trim() ||
             !membershipData.country.trim() ||
-            !membershipData.password.trim() ||
-            !membershipData.confirmPassword.trim()
+            (!hubIdentity && (!membershipData.password.trim() || !membershipData.confirmPassword.trim()))
         ) {
             setMembershipMessage({ type: 'error', text: requiredMessage });
             return;
@@ -1616,68 +1633,80 @@ export const FreelancerMembershipSection: React.FC<PublicProps> = ({ t }) => {
                         </button>
                     </form>
 
-                    <form className={boxClasses + ' space-y-4'} onSubmit={handleMembershipSubmit}>
+                    <form ref={membershipFormRef} className={boxClasses + ' space-y-4'} onSubmit={handleMembershipSubmit}>
                         <h3 className="text-2xl font-bold text-zinc-900">{t?.membershipFormTitle || (isArabic ? 'طلب عضوية' : 'Yearly Membership')}</h3>
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                            <input className={inputClasses} placeholder={t?.fullName || (isArabic ? 'الاسم الكامل' : 'Name')} value={membershipData.name} onChange={(e) => setMembershipData(prev => ({ ...prev, name: e.target.value }))} />
-                            <input className={inputClasses} placeholder={t?.emailLabel || (isArabic ? 'البريد الإلكتروني' : 'Email')} value={membershipData.email} onChange={(e) => setMembershipData(prev => ({ ...prev, email: e.target.value }))} />
-                            <div className="md:col-span-2">
-                                <label className="block text-xs font-medium text-zinc-600 mb-1">{t?.phoneLabel || (isArabic ? 'رقم الهاتف' : 'Phone Number')} <span className="text-red-500">*</span></label>
-                                <PhoneInput
-                                    value={membershipPhone}
-                                    onChange={setMembershipPhone}
-                                    required
-                                    placeholder={isArabic ? 'أدخل رقم الهاتف' : 'Enter phone number'}
-                                    inputClassName="text-sm"
-                                />
+                        {needsHubFirst ? (
+                            <p className="text-sm leading-7 text-zinc-600">
+                                {isArabic
+                                    ? 'حساب واحد لكل أنظمة نايوش: أنشئ حسابك أو ادخل من نايوش هوب، ثم أكمل طلب العضوية هنا.'
+                                    : 'One account for every NAIOSH system: create it or sign in at NAIOSH Hub, then complete your membership here.'}
+                            </p>
+                        ) : (
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                <input className={inputClasses} placeholder={t?.fullName || (isArabic ? 'الاسم الكامل' : 'Name')} value={membershipData.name} onChange={(e) => setMembershipData(prev => ({ ...prev, name: e.target.value }))} />
+                                <input className={inputClasses} placeholder={t?.emailLabel || (isArabic ? 'البريد الإلكتروني' : 'Email')} value={membershipData.email} readOnly={Boolean(hubIdentity)} onChange={(e) => setMembershipData(prev => ({ ...prev, email: e.target.value }))} />
+                                <div className="md:col-span-2">
+                                    <label className="block text-xs font-medium text-zinc-600 mb-1">{t?.phoneLabel || (isArabic ? 'رقم الهاتف' : 'Phone Number')} <span className="text-red-500">*</span></label>
+                                    <PhoneInput
+                                        value={membershipPhone}
+                                        onChange={setMembershipPhone}
+                                        required
+                                        placeholder={isArabic ? 'أدخل رقم الهاتف' : 'Enter phone number'}
+                                        inputClassName="text-sm"
+                                    />
+                                </div>
+                                <input className={inputClasses} placeholder={t?.countryLabel || (isArabic ? 'الدولة' : 'Country')} value={membershipData.country} onChange={(e) => setMembershipData(prev => ({ ...prev, country: e.target.value }))} />
+                                <select className={inputClasses} value={membershipData.membershipType} onChange={(e) => setMembershipData(prev => ({ ...prev, membershipType: e.target.value }))}>
+                                    <option value="BRONZE">{t?.membershipBronzeLabel || (isArabic ? 'Bronze (مجانية)' : 'Bronze (Free)')}</option>
+                                    <option value="SILVER">{t?.membershipSilverLabel || (isArabic ? 'Silver (مدفوعة)' : 'Silver (Paid)')}</option>
+                                </select>
+                                {!hubIdentity && (
+                                    <>
+                                        <div className="relative">
+                                            <button
+                                                type="button"
+                                                onClick={() => setShowMembershipPassword(!showMembershipPassword)}
+                                                className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-zinc-700 focus:outline-none z-10"
+                                                aria-label={showMembershipPassword ? (isArabic ? 'إخفاء كلمة المرور' : 'Hide password') : (isArabic ? 'إظهار كلمة المرور' : 'Show password')}
+                                            >
+                                                {showMembershipPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                                            </button>
+                                            <input
+                                                className={inputClasses + ' pl-10'}
+                                                type={showMembershipPassword ? 'text' : 'password'}
+                                                placeholder={t?.passwordLabel || (isArabic ? 'كلمة المرور' : 'Password')}
+                                                value={membershipData.password}
+                                                onChange={(e) => setMembershipData(prev => ({ ...prev, password: e.target.value }))}
+                                            />
+                                        </div>
+                                        <div className="relative md:col-span-2">
+                                            <button
+                                                type="button"
+                                                onClick={() => setShowMembershipConfirmPassword(!showMembershipConfirmPassword)}
+                                                className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-zinc-700 focus:outline-none z-10"
+                                                aria-label={showMembershipConfirmPassword ? (isArabic ? 'إخفاء تأكيد كلمة المرور' : 'Hide confirm password') : (isArabic ? 'إظهار تأكيد كلمة المرور' : 'Show confirm password')}
+                                            >
+                                                {showMembershipConfirmPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                                            </button>
+                                            <input
+                                                className={inputClasses + ' pl-10'}
+                                                type={showMembershipConfirmPassword ? 'text' : 'password'}
+                                                placeholder={t?.confirmPasswordLabel || (isArabic ? 'تأكيد كلمة المرور' : 'Confirm Password')}
+                                                value={membershipData.confirmPassword}
+                                                onChange={(e) => setMembershipData(prev => ({ ...prev, confirmPassword: e.target.value }))}
+                                            />
+                                        </div>
+                                    </>
+                                )}
                             </div>
-                            <input className={inputClasses} placeholder={t?.countryLabel || (isArabic ? 'الدولة' : 'Country')} value={membershipData.country} onChange={(e) => setMembershipData(prev => ({ ...prev, country: e.target.value }))} />
-                            <select className={inputClasses} value={membershipData.membershipType} onChange={(e) => setMembershipData(prev => ({ ...prev, membershipType: e.target.value }))}>
-                                <option value="BRONZE">{t?.membershipBronzeLabel || (isArabic ? 'Bronze (مجانية)' : 'Bronze (Free)')}</option>
-                                <option value="SILVER">{t?.membershipSilverLabel || (isArabic ? 'Silver (مدفوعة)' : 'Silver (Paid)')}</option>
-                            </select>
-                            <div className="relative">
-                                <button
-                                    type="button"
-                                    onClick={() => setShowMembershipPassword(!showMembershipPassword)}
-                                    className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-zinc-700 focus:outline-none z-10"
-                                    aria-label={showMembershipPassword ? (isArabic ? 'إخفاء كلمة المرور' : 'Hide password') : (isArabic ? 'إظهار كلمة المرور' : 'Show password')}
-                                >
-                                    {showMembershipPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                                </button>
-                                <input
-                                    className={inputClasses + ' pl-10'}
-                                    type={showMembershipPassword ? 'text' : 'password'}
-                                    placeholder={t?.passwordLabel || (isArabic ? 'كلمة المرور' : 'Password')}
-                                    value={membershipData.password}
-                                    onChange={(e) => setMembershipData(prev => ({ ...prev, password: e.target.value }))}
-                                />
-                            </div>
-                            <div className="relative md:col-span-2">
-                                <button
-                                    type="button"
-                                    onClick={() => setShowMembershipConfirmPassword(!showMembershipConfirmPassword)}
-                                    className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-zinc-700 focus:outline-none z-10"
-                                    aria-label={showMembershipConfirmPassword ? (isArabic ? 'إخفاء تأكيد كلمة المرور' : 'Hide confirm password') : (isArabic ? 'إظهار تأكيد كلمة المرور' : 'Show confirm password')}
-                                >
-                                    {showMembershipConfirmPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                                </button>
-                                <input
-                                    className={inputClasses + ' pl-10'}
-                                    type={showMembershipConfirmPassword ? 'text' : 'password'}
-                                    placeholder={t?.confirmPasswordLabel || (isArabic ? 'تأكيد كلمة المرور' : 'Confirm Password')}
-                                    value={membershipData.confirmPassword}
-                                    onChange={(e) => setMembershipData(prev => ({ ...prev, confirmPassword: e.target.value }))}
-                                />
-                            </div>
-                        </div>
+                        )}
                         {membershipMessage && (
                             <p className={`text-sm font-semibold ${membershipMessage.type === 'success' ? 'text-emerald-600' : 'text-red-600'}`}>
                                 {membershipMessage.text}
                             </p>
                         )}
                         <button type="submit" disabled={membershipSubmitting} className="w-full rounded-xl bg-zinc-900 text-white font-bold py-2.5 hover:bg-black disabled:opacity-60">
-                            {membershipSubmitting ? (t?.processing || (isArabic ? 'جارِ المعالجة...' : 'Processing...')) : (t?.membershipSubmitLabel || (isArabic ? 'إنشاء حساب العضوية' : 'Create Membership Account'))}
+                            {membershipSubmitting ? (t?.processing || (isArabic ? 'جارِ المعالجة...' : 'Processing...')) : needsHubFirst ? (isArabic ? 'المتابعة بحساب نايوش هوب' : 'Continue with NAIOSH Hub') : (t?.membershipSubmitLabel || (isArabic ? 'إنشاء حساب العضوية' : 'Create Membership Account'))}
                         </button>
                     </form>
                 </div>
