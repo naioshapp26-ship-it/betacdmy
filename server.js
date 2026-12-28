@@ -30,9 +30,10 @@ import { centralPool } from './backend/dist/central-db.js';
 import { resolveSeoForPath } from './backend/dist/services/seo-resolver.js';
 import { loginRateLimiter, tenantApiRateLimiter, generalApiRateLimiter } from './backend/dist/middleware/rate-limiter.js';
 import { requireTenantPool, blockSuperAdminOnTenant } from './backend/dist/middleware/tenant-isolation-guard.js';
-import { requireAuth, optionalAuth, requireRole, requireSelfOrAdmin, requireTenantAdmin, generateAccessToken } from './backend/dist/middleware/auth.middleware.js';
+import { requireAuth, optionalAuth, requireRole, requireSelfOrAdmin, requireTenantAdmin, generateAccessToken, generateRefreshToken } from './backend/dist/middleware/auth.middleware.js';
 import { requirePermission, requireAnyPermission, isAdmin, canAccessResource } from './backend/dist/middleware/rbac.middleware.js';
 import * as authController from './backend/dist/controllers/auth.controller.js';
+import { verifyPassword } from './backend/dist/utils/password.utils.js';
 import { forgotPassword, resetPassword } from './backend/dist/controllers/password-reset.controller.js';
 import { apiCorsConfig, mediaCorsConfig, getCorsConfig } from './backend/dist/middleware/cors.middleware.js';
 
@@ -41,6 +42,7 @@ const blogImageConfig = JSON.parse(await readFile('./blogImageConfig.json', 'utf
 import pool, { getDefaultPool, runWithPoolContext } from './db/pool.js';
 import { decryptField, encryptField } from './db/field-encryption.js';
 import { isPlatformMainHost, normalizePlatformHost } from './utils/platform-host.js';
+import { HubSsoRefused, clearHubPending, readHubPending, registerHubSso } from './utils/hub-sso.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -793,6 +795,67 @@ app.get('/api/v1/auth/demo-status', authController.demoStatus);
 app.post('/api/v1/auth/demo-login', loginRateLimiter, authController.demoLogin);
 app.post('/api/v1/auth/forgot-password', loginRateLimiter, forgotPassword);
 app.post('/api/v1/auth/reset-password', resetPassword);
+
+// ============================================================================
+// Unified login: the main site signs people up and in through NAIOSH Hub.
+// Tenant academies keep their own login.
+// ============================================================================
+const HUB_SSO_SECRET = process.env.JWT_SECRET || 'your-secret-key-change-in-production';
+const HUB_MEMBERSHIP_NEXT = '/?membership=1';
+const HUB_SIGNUP_REQUIRED = {
+  error: 'التسجيل يتم عن طريق حساب نايوش هوب. إن كنت مديراً للأكاديمية فسجّل الدخول من جديد ثم أعد المحاولة.',
+  code: 'hub_signup_required',
+  redirect: '/auth/hub/start?mode=register'
+};
+
+const setAuthCookies = (res, user) => {
+  const payload = { userId: user.id, email: user.email, role: user.role || 'STUDENT', isTenantAdmin: false };
+  const base = { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax', path: '/' };
+  res.cookie('accessToken', generateAccessToken(payload), { ...base, maxAge: 7 * 24 * 60 * 60 * 1000 });
+  res.cookie('refreshToken', generateRefreshToken(payload), { ...base, maxAge: 30 * 24 * 60 * 60 * 1000 });
+};
+
+const linkHubAccount = (hubSub, userId) =>
+  centralPool.query('INSERT INTO hub_account_links (hub_sub, user_id) VALUES ($1, $2)', [hubSub, userId]);
+
+app.post('/auth/hub/link', loginRateLimiter);
+registerHubSso(app, {
+  system: 'ACADEMY',
+  label: 'أكاديمية نايوش',
+  loginPath: '/login',
+  signupPath: (next) => (next === HUB_MEMBERSHIP_NEXT ? next : '/register'),
+  secret: HUB_SSO_SECRET,
+  isTenant: (req) => Boolean(req.tenant || req.tenantPool),
+  findLinked: async (hubSub) => {
+    const result = await centralPool.query(
+      'SELECT u.* FROM hub_account_links l JOIN users u ON u.id = l.user_id WHERE l.hub_sub = $1',
+      [hubSub]
+    );
+    return result.rows[0] || null;
+  },
+  findByEmail: async (email) => {
+    const result = await centralPool.query('SELECT * FROM users WHERE LOWER(email) = $1 LIMIT 1', [email]);
+    return result.rows[0] || null;
+  },
+  verifyPassword: async (_req, email, password) => {
+    const result = await centralPool.query('SELECT * FROM users WHERE LOWER(email) = $1 LIMIT 1', [email]);
+    const user = result.rows[0];
+    const stored = user?.password_hash || user?.password;
+    return stored && (await verifyPassword(password, stored)) ? { user } : {};
+  },
+  link: async (hubSub, user) => {
+    const taken = await centralPool.query('SELECT 1 FROM hub_account_links WHERE user_id = $1', [user.id]);
+    if (taken.rowCount) throw new HubSsoRefused('هذا الحساب مربوط بحساب آخر في نايوش هوب');
+    await linkHubAccount(hubSub, user.id);
+  },
+  // The app keeps the signed-in user in localStorage: hub=1 tells it to load the user first.
+  signIn: async (_req, res, user, next) => {
+    setAuthCookies(res, user);
+    const target = new URL(!next || next === HUB_MEMBERSHIP_NEXT ? '/dashboard' : next, 'http://local');
+    target.searchParams.set('hub', '1');
+    res.redirect(303, target.pathname + target.search + target.hash);
+  }
+});
 
 app.use('/saas', createTenantRouter(provisioningService));
 app.use('/saas', superAdminRouter);
@@ -6300,12 +6363,21 @@ app.post('/api/memberships/signup', optionalTenantResolver, async (req, res) => 
     const db = resolveSubmissionPool(req);
     await ensureCommunityFormsSchema(db);
 
+    const isMainSiteSignup = !(req.tenant || req.tenantPool);
+    const hubIdentity = isMainSiteSignup ? readHubPending(req, HUB_SSO_SECRET) : null;
+    if (isMainSiteSignup && !hubIdentity) {
+      return res.status(403).json(HUB_SIGNUP_REQUIRED);
+    }
+
     const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
-    const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+    const requestedEmail = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+    const email = hubIdentity ? hubIdentity.email : requestedEmail;
     const phone = typeof req.body?.phone === 'string' ? req.body.phone.trim() : '';
     const country = typeof req.body?.country === 'string' ? req.body.country.trim() : '';
     const membershipType = normalizeMembershipType(req.body?.membershipType);
-    const password = typeof req.body?.password === 'string' ? req.body.password.trim() : '';
+    const requestedPassword = typeof req.body?.password === 'string' ? req.body.password.trim() : '';
+    // A hub account opens through the hub, so its local password is random and never shown.
+    const password = hubIdentity ? randomUUID() : requestedPassword;
 
     if (!name || !email || !phone || !country || !membershipType || !password) {
       return res.status(400).json({
@@ -6356,6 +6428,10 @@ app.post('/api/memberships/signup', optionalTenantResolver, async (req, res) => 
        RETURNING *`,
       [userId, name, email, passwordHash, initialStatus, phone, initialPlan]
     );
+    if (hubIdentity) {
+      await linkHubAccount(hubIdentity.sub, userId);
+      clearHubPending(res);
+    }
 
     const paymentGateway = membershipType === 'SILVER' ? preselectedGateway : null;
     const paymentReference = null;
@@ -6600,8 +6676,8 @@ app.post('/api/users', optionalAuth, async (req, res) => {
   try {
     const {
       name,
-      email,
-      password,
+      email: requestedEmail,
+      password: requestedPassword,
       role: requestedRole,
       nationalId,
       phone,
@@ -6614,14 +6690,25 @@ app.post('/api/users', optionalAuth, async (req, res) => {
       socialLinks
     } = req.body || {};
 
-    const normalizedRole = normalizeUserRole(requestedRole) || 'STUDENT';
-    const normalizedEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
-    const sanitizedName = typeof name === 'string' ? name.trim() : '';
-    const sanitizedNationalId = typeof nationalId === 'string' ? nationalId.trim() : '';
     const actorRole = normalizeUserRole(req.user?.role);
     const isAdminActor = Boolean(req.user) && isAdminLikeRole(actorRole);
     const isSelfRegistration = !isAdminActor;
     const isTenantRequest = Boolean(req.tenant || req.tenantPool);
+
+    // Main site: people register at NAIOSH Hub first; the identity comes from there, not from the form.
+    const needsHub = isSelfRegistration && !isTenantRequest;
+    const hubIdentity = needsHub ? readHubPending(req, HUB_SSO_SECRET) : null;
+    if (needsHub && !hubIdentity) {
+      return res.status(403).json(HUB_SIGNUP_REQUIRED);
+    }
+    const email = hubIdentity ? hubIdentity.email : requestedEmail;
+    // A hub account opens through the hub, so its local password is random and never shown.
+    const password = hubIdentity ? randomUUID() : requestedPassword;
+
+    const normalizedRole = normalizeUserRole(requestedRole) || 'STUDENT';
+    const normalizedEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
+    const sanitizedName = typeof name === 'string' ? name.trim() : '';
+    const sanitizedNationalId = typeof nationalId === 'string' ? nationalId.trim() : '';
 
     if (!sanitizedName || !normalizedEmail || !normalizedRole) {
       return res.status(400).json({ error: 'name, email, and role are required' });
@@ -6629,7 +6716,7 @@ app.post('/api/users', optionalAuth, async (req, res) => {
 
     if (isSelfRegistration) {
       // Allow self-registration on both central domain and tenant subdomains
-      if (!SELF_REGISTRATION_ROLES.has(normalizedRole)) {
+      if (!SELF_REGISTRATION_ROLES.has(normalizedRole) || (hubIdentity && normalizedRole === 'SUPER_ADMIN')) {
         return res.status(403).json({ error: 'role_not_allowed' });
       }
       if (normalizedRole === 'SUPER_ADMIN' && isTenantRequest) {
@@ -6673,6 +6760,11 @@ app.post('/api/users', optionalAuth, async (req, res) => {
         (normalizedRole === 'STUDENT' || normalizedRole === 'MEMBER' || normalizedRole === 'VISITOR') ? 'Free' : 'Enterprise'
       ]
     );
+    if (hubIdentity) {
+      await linkHubAccount(hubIdentity.sub, insert.rows[0].id);
+      clearHubPending(res);
+      setAuthCookies(res, insert.rows[0]);
+    }
 
     res.status(201).json(mapUserRow(insert.rows[0]));
   } catch (error) {

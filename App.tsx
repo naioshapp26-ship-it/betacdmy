@@ -47,6 +47,7 @@ import { GuestBanner } from './components/GuestBanner';
 import { getGuestMode, setGuestMode, clearGuestMode, GuestRole } from './utils/guestManager';
 import FloatingActionButtons from './components/FloatingActionButtons';
 import { parseHomePageContent } from './utils/homePage';
+import { goToHub, useHubSso } from './utils/hubSso';
 
 // Lazy load heavy components for code splitting
 const Hero = lazy(() => import('./components/PublicPages').then(m => ({ default: m.Hero })));
@@ -947,6 +948,27 @@ const App: React.FC = () => {
             return exists ? prev.map(u => (u.id === updatedUser.id ? updatedUser : u)) : [...prev, updatedUser];
         });
     }, [setUser, setPlatformUsers]);
+
+    const hub = useHubSso();
+    // Back from NAIOSH Hub: the session cookie is set, load who signed in.
+    useEffect(() => {
+        const params = new URLSearchParams(location.search);
+        if (params.get('hub') !== '1') return;
+        params.delete('hub');
+        const search = params.toString();
+        fetch('/api/auth/me', { credentials: 'include' })
+            .then((res) => (res.ok ? res.json() : Promise.reject(new Error(`HTTP ${res.status}`))))
+            .then((signedIn: User) => {
+                clearGuestMode();
+                handleUserUpdate(signedIn);
+                navigate(`${location.pathname}${search ? `?${search}` : ''}`, { replace: true });
+            })
+            .catch((error) => {
+                console.error('Hub login handoff failed:', error);
+                navigate('/login', { replace: true });
+            });
+        // Once, on the page load that follows the hub redirect.
+    }, []);
 
     const handleAddCreditTransaction = useCallback((transaction: CreditTransaction) => {
         setCreditTransactions(prev => [transaction, ...prev]);
@@ -2639,6 +2661,7 @@ const App: React.FC = () => {
       const [showPassword, setShowPassword] = useState(false);
       const [demoRoles, setDemoRoles] = useState<string[]>([]);
       const [demoLoggingIn, setDemoLoggingIn] = useState<string | null>(null);
+      const hubReason = new URLSearchParams(location.search).get('reason');
 
       useEffect(() => {
           let cancelled = false;
@@ -2707,6 +2730,26 @@ const App: React.FC = () => {
                       <h2 className="mt-6 text-center text-3xl font-extrabold text-zinc-900">{t.signInTitle}</h2>
                   </div>
 
+                  {hubReason && (
+                      <p role="alert" className="rounded-md bg-red-50 p-3 text-sm text-red-700">{hubReason}</p>
+                  )}
+                  {hub?.required && (
+                      <div className="space-y-3 border-b border-zinc-100 pb-6">
+                          <button
+                              type="button"
+                              onClick={() => goToHub('login')}
+                              className="w-full flex justify-center py-2 px-4 rounded-md shadow-sm text-sm font-medium text-white bg-red-900 hover:bg-red-950 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-red-500 transition-colors"
+                          >
+                              {lang === 'ar' ? 'الدخول بحساب نايوش هوب' : 'Sign in with NAIOSH Hub'}
+                          </button>
+                          <p className="text-center text-xs text-zinc-500">
+                              {lang === 'ar'
+                                  ? 'حساب واحد لكل أنظمة نايوش. أو ادخل بكلمة مرور الأكاديمية:'
+                                  : 'One account for every NAIOSH system. Or use your academy password:'}
+                          </p>
+                      </div>
+                  )}
+
                   {/* Email/Password Login Form */}
                   <form onSubmit={handleEmailLogin} className="space-y-4">
                       <div>
@@ -2750,7 +2793,9 @@ const App: React.FC = () => {
                       <button
                           type="submit"
                           disabled={isLoggingIn || Boolean(demoLoggingIn)}
-                          className="w-full flex justify-center py-2 px-4 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-red-900 hover:bg-red-950 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-red-500 transition-colors disabled:bg-zinc-400 disabled:cursor-not-allowed"
+                          className={`w-full flex justify-center py-2 px-4 border rounded-md shadow-sm text-sm font-medium focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-red-500 transition-colors disabled:cursor-not-allowed ${hub?.required
+                              ? 'border-zinc-300 bg-white text-zinc-800 hover:bg-zinc-50 disabled:text-zinc-400'
+                              : 'border-transparent text-white bg-red-900 hover:bg-red-950 disabled:bg-zinc-400'}`}
                       >
                           {isLoggingIn ? (lang === 'ar' ? 'جاري تسجيل الدخول...' : 'Logging in...') : t.login}
                       </button>
@@ -3012,9 +3057,15 @@ const App: React.FC = () => {
   // --- REGISTER VIEW ---
     const RegisterView = () => {
         const [role, setRole] = useState<UserRole>(UserRole.STUDENT);
+        // Main site: the account itself is created at NAIOSH Hub; this form only completes it.
+        const hubIdentity = hub?.identity ?? null;
+        const waitingForHub = !hub || (hub.required && !hubIdentity);
+        useEffect(() => {
+            if (hub?.required && !hub.identity) goToHub('register');
+        }, []);
         const [formData, setFormData] = useState({
-          name: '',
-          email: '',
+          name: hubIdentity?.name || '',
+          email: hubIdentity?.email || '',
           password: '',
           confirmPassword: '',
           phone: '',
@@ -3024,7 +3075,7 @@ const App: React.FC = () => {
           bio: '',
           portfolioUrl: ''
       });
-        const [phoneValue, setPhoneValue] = useState<PhoneValue>(parsePhoneValue(''));
+        const [phoneValue, setPhoneValue] = useState<PhoneValue>(parsePhoneValue(hubIdentity?.phone || ''));
         const [isSubmitting, setIsSubmitting] = useState(false);
         const [expertiseError, setExpertiseError] = useState<string | null>(null);
         const [bioError, setBioError] = useState<string | null>(null);
@@ -3240,11 +3291,26 @@ const App: React.FC = () => {
             }
         }, [role, t]);
 
+        if (waitingForHub) {
+            return (
+                <div className="min-h-screen flex items-center justify-center bg-zinc-50 p-4 text-center text-zinc-600">
+                    {lang === 'ar' ? 'جارٍ تحويلك إلى نايوش هوب لإنشاء حسابك...' : 'Taking you to NAIOSH Hub to create your account...'}
+                </div>
+            );
+        }
+
         return (
           <div className="min-h-screen flex items-center justify-center bg-zinc-50 py-12 px-4 sm:px-6 lg:px-8">
               <div className="max-w-md w-full space-y-8 bg-white p-10 rounded-xl shadow-lg border border-zinc-100">
                   <div>
                         <h2 className="mt-6 text-center text-3xl font-extrabold text-zinc-900">{headingCopy}</h2>
+                        {hubIdentity && (
+                            <p className="mt-4 rounded-md bg-zinc-100 p-3 text-sm text-zinc-700">
+                                {lang === 'ar'
+                                    ? 'حسابك في نايوش هوب جاهز. أكمل بياناتك هنا لمرة واحدة، والدخول بعدها بحساب هوب.'
+                                    : 'Your NAIOSH Hub account is ready. Complete your details once; you will sign in with it from now on.'}
+                            </p>
+                        )}
                   </div>
 
                   <form className="mt-8 space-y-6" onSubmit={handleSubmit}>
@@ -3290,6 +3356,7 @@ const App: React.FC = () => {
                                   required
                                   className={`appearance-none rounded-lg relative block w-full px-3 py-2 border placeholder-zinc-500 text-zinc-900 focus:outline-none focus:ring-red-500 focus:border-red-500 sm:text-sm ${emailError ? 'border-red-500' : 'border-zinc-300'}`}
                                   value={formData.email}
+                                  readOnly={Boolean(hubIdentity)}
                                   onChange={e => handleEmailChange(e.target.value)}
                                   onBlur={e => validateEmail(e.target.value)}
                               />
@@ -3409,48 +3476,52 @@ const App: React.FC = () => {
                               </>
                           )}
 
-                          <div>
-                            <label htmlFor="password" className="block text-sm font-medium text-zinc-700 mb-1">{renderLabel(t.passwordLabel, true)}</label>
-                              <div className="relative">
-                                  <button
-                                      type="button"
-                                      onClick={() => setShowPassword(!showPassword)}
-                                      className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-zinc-700 focus:outline-none z-10"
-                                  >
-                                      {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                                  </button>
-                                  <input
-                                      id="password"
-                                      name="password"
-                                      type={showPassword ? "text" : "password"}
-                                      required
-                                      className="appearance-none rounded-lg relative block w-full pl-10 pr-3 py-2 border border-zinc-300 placeholder-zinc-500 text-zinc-900 focus:outline-none focus:ring-red-500 focus:border-red-500 sm:text-sm"
-                                      value={formData.password}
-                                      onChange={e => setFormData({...formData, password: e.target.value})}
-                                  />
-                              </div>
-                          </div>
-                          <div>
-                            <label htmlFor="confirmPassword" className="block text-sm font-medium text-zinc-700 mb-1">{renderLabel(t.confirmPasswordLabel, true)}</label>
-                              <div className="relative">
-                                  <button
-                                      type="button"
-                                      onClick={() => setShowConfirmPassword(!showConfirmPassword)}
-                                      className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-zinc-700 focus:outline-none z-10"
-                                  >
-                                      {showConfirmPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                                  </button>
-                                  <input
-                                      id="confirmPassword"
-                                      name="confirmPassword"
-                                      type={showConfirmPassword ? "text" : "password"}
-                                      required
-                                      className="appearance-none rounded-lg relative block w-full pl-10 pr-3 py-2 border border-zinc-300 placeholder-zinc-500 text-zinc-900 focus:outline-none focus:ring-red-500 focus:border-red-500 sm:text-sm"
-                                      value={formData.confirmPassword}
-                                      onChange={e => setFormData({...formData, confirmPassword: e.target.value})}
-                                  />
-                              </div>
-                          </div>
+                          {!hubIdentity && (
+                              <>
+                                <div>
+                                  <label htmlFor="password" className="block text-sm font-medium text-zinc-700 mb-1">{renderLabel(t.passwordLabel, true)}</label>
+                                    <div className="relative">
+                                        <button
+                                            type="button"
+                                            onClick={() => setShowPassword(!showPassword)}
+                                            className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-zinc-700 focus:outline-none z-10"
+                                        >
+                                            {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                                        </button>
+                                        <input
+                                            id="password"
+                                            name="password"
+                                            type={showPassword ? "text" : "password"}
+                                            required
+                                            className="appearance-none rounded-lg relative block w-full pl-10 pr-3 py-2 border border-zinc-300 placeholder-zinc-500 text-zinc-900 focus:outline-none focus:ring-red-500 focus:border-red-500 sm:text-sm"
+                                            value={formData.password}
+                                            onChange={e => setFormData({...formData, password: e.target.value})}
+                                        />
+                                    </div>
+                                </div>
+                                <div>
+                                  <label htmlFor="confirmPassword" className="block text-sm font-medium text-zinc-700 mb-1">{renderLabel(t.confirmPasswordLabel, true)}</label>
+                                    <div className="relative">
+                                        <button
+                                            type="button"
+                                            onClick={() => setShowConfirmPassword(!showConfirmPassword)}
+                                            className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-zinc-700 focus:outline-none z-10"
+                                        >
+                                            {showConfirmPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                                        </button>
+                                        <input
+                                            id="confirmPassword"
+                                            name="confirmPassword"
+                                            type={showConfirmPassword ? "text" : "password"}
+                                            required
+                                            className="appearance-none rounded-lg relative block w-full pl-10 pr-3 py-2 border border-zinc-300 placeholder-zinc-500 text-zinc-900 focus:outline-none focus:ring-red-500 focus:border-red-500 sm:text-sm"
+                                            value={formData.confirmPassword}
+                                            onChange={e => setFormData({...formData, confirmPassword: e.target.value})}
+                                        />
+                                    </div>
+                                </div>
+                              </>
+                          )}
                       </div>
 
                       <div>
@@ -3521,7 +3592,7 @@ const App: React.FC = () => {
                         <Hero setView={setView} t={t} branding={tenantBranding} onGuestMode={handleOpenGuestModal} />
                                                 <HeroStats t={t} courses={courses} users={platformUsers} />
                                                 <FeaturedCourses t={t} setView={setView} user={user} setSelectedCourse={setSelectedCourse} setSelectedInstructor={setSelectedInstructor} onShowRestrictionModal={handleShowRestrictionModal} courses={courses} users={platformUsers} pageContent={staticPageMap['home']} isMainSite={isMainSite} />
-                                                                                                <FreelancerMembershipSection t={t} />
+                                                                                                <FreelancerMembershipSection t={t} hub={hub} />
           </>
         );
       case ViewState.COURSES:
