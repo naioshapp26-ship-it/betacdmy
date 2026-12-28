@@ -1,10 +1,10 @@
 import React, { useCallback, useEffect, useRef, useState, useMemo } from 'react';
 import { ViewState, Course, BlogPost, User, StaticPageContent, PaymentGatewayConfig, CareerJob, TenantBrandingConfig, TenantPricingConfig, TenantPricingPlan, Ad, UserRole, MediaGalleryItem } from '../types';
-import { SERVICES } from '../constants';
+import { SERVICES, getBrandName, isDemoAccount } from '../constants';
 import { renderMarkdown } from '../utils/richText';
 import DOMPurify from 'dompurify';
 import { parseServicesPageContent } from '../utils/servicesPage';
-import { parseHomePageContent } from '../utils/homePage';
+import { buildDefaultHomePageContent, parseHomePageContent } from '../utils/homePage';
 import { ArrowRight, ArrowLeft, Star, Check, Users, Award, Zap, Brain, Globe, ChevronDown, Sparkles, Play, BookOpen, CreditCard, Lock, CheckCircle, Share2, Twitter, Facebook, Linkedin, Link as LinkIcon, X, Clock, MapPin, Briefcase, Building, User as UserIcon, Mail, Phone, Send, Paperclip, RefreshCw, Upload, Eye, EyeOff } from 'lucide-react';
 import { parseCareerJobs, DEFAULT_CAREER_APPLY_TEXT } from '../utils/career';
 import PhoneInput, { parsePhoneValue, type PhoneValue } from './PhoneInput';
@@ -218,6 +218,12 @@ const useScrollReveal = (threshold = 0.1) => {
     }, [threshold]);
 
     return { ref, isVisible };
+};
+
+/** Saved copy wins, but untouched English defaults give way to the page language. */
+const localizeDefault = (value: string | undefined, englishDefault: string | undefined, localized: string): string => {
+    const text = (value || '').trim();
+    return !text || text === englishDefault ? localized : text;
 };
 
 const ScrollReveal: React.FC<{children: React.ReactNode, className?: string, delay?: string}> = ({ children, className = "", delay = "0ms" }) => {
@@ -493,9 +499,9 @@ export const Hero: React.FC<PublicProps> = ({ setView, t, branding }) => {
                     : hasHeroBackgroundVideo
                         ? 'video'
                         : 'color';
-    const heroBadge = pickCopy(branding?.heroBadge, 'AI-Powered Learning Experience');
+    const heroBadge = pickCopy(branding?.heroBadge, isArabic ? 'تجربة تعلم مدعومة بالذكاء الاصطناعي' : 'AI-Powered Learning Experience');
     const heroTitleLeading = pickCopy(branding?.heroTitleLeading, t.heroTitlePre || 'Launch your academy on');
-    const heroTitleHighlight = pickCopy(branding?.heroTitleHighlight, t.heroTitlePost || 'Betacademy');
+    const heroTitleHighlight = pickCopy(branding?.heroTitleHighlight, t.heroTitlePost || getBrandName(t?.lang));
     const heroSubtitle = pickCopy(branding?.heroSubtitle, t.heroSubtitle || 'Future-proof skills with AI-native learning paths.');
     const primaryCtaLabel = pickCopy(branding?.primaryCtaLabel, t.getStarted || 'Get started');
     const servicesCtaLabel = pickCopy(branding?.secondaryCtaLabel, t.viewServices || 'View Services');
@@ -849,8 +855,9 @@ export const Hero: React.FC<PublicProps> = ({ setView, t, branding }) => {
 };
 
 export const HeroStats: React.FC<PublicProps> = ({ t, courses = [], users = [] }) => {
-    const studentsCount = users.filter((user) => user.role === UserRole.STUDENT || user.role === UserRole.MEMBER).length;
-    const instructorsCount = users.filter((user) => user.role === UserRole.INSTRUCTOR).length;
+    const realUsers = users.filter((user) => !isDemoAccount(user));
+    const studentsCount = realUsers.filter((user) => user.role === UserRole.STUDENT || user.role === UserRole.MEMBER).length;
+    const instructorsCount = realUsers.filter((user) => user.role === UserRole.INSTRUCTOR).length;
     const numberFormatter = new Intl.NumberFormat('en-US');
     const stats = [
         {
@@ -868,7 +875,9 @@ export const HeroStats: React.FC<PublicProps> = ({ t, courses = [], users = [] }
             value: instructorsCount,
             icon: <Award className="w-5 h-5" />
         }
-    ];
+    ].filter((item) => item.value > 0);
+
+    if (!stats.length) return null;
 
     return (
         <section className="relative -mt-10 z-30 px-4 sm:px-6 lg:px-8 pb-6">
@@ -1101,7 +1110,7 @@ export const FeaturedCourses: React.FC<PublicProps> = ({ t, setView, user, setSe
     const [adsSettings, setAdsSettings] = useState<any>(null);
     const isArabic = t?.lang === 'ar';
     const homePagePayload = useMemo(() => parseHomePageContent(pageContent?.content), [pageContent?.content]);
-    const whyChooseLabel = (homePagePayload.whyChooseLabel || '').trim() || 'Why Choose Us';
+    const whyChooseLabel = localizeDefault(homePagePayload.whyChooseLabel, 'Why Choose Us', isArabic ? 'لماذا نحن' : 'Why Choose Us');
     const whyChooseHeading = (homePagePayload.whyChooseHeading || '').trim() || (isArabic ? 'لماذا تختار منصتنا؟' : 'Why choose us?');
     const whyChooseSubtitle = (homePagePayload.whyChooseSubtitle || '').trim() || (isArabic
         ? 'تجربة تعليمية مصممة بعناية لتمنحك أداء احترافي، مظهر فاخر، ونمو سريع.'
@@ -1150,12 +1159,13 @@ export const FeaturedCourses: React.FC<PublicProps> = ({ t, setView, user, setSe
             icon: <Zap className="h-5 w-5" />
         }
     ];
+    const defaultCards = buildDefaultHomePageContent().whyChooseCards;
     const whyChooseCards = baseWhyChooseCards.map((fallback, index) => {
         const customCard = homePagePayload.whyChooseCards[index];
         return {
             ...fallback,
-            title: (customCard?.title || '').trim() || fallback.title,
-            description: (customCard?.description || '').trim() || fallback.description
+            title: localizeDefault(customCard?.title, defaultCards[index]?.title, fallback.title),
+            description: localizeDefault(customCard?.description, defaultCards[index]?.description, fallback.description)
         };
     });
 
@@ -1810,7 +1820,7 @@ const AdCard: React.FC<{ ad: Ad; t?: any; onOpen?: () => void }> = ({ ad, t, onO
 
 export const AdsPage: React.FC<PublicProps> = ({ t }) => {
     const [ads, setAds] = useState<Ad[]>([]);
-    const [stats, setStats] = useState({ adsCount: 0, usersCount: 0, satisfactionRate: 0, supportAvailability: '24/7' });
+    const [stats, setStats] = useState({ adsCount: 0, usersCount: 0, supportAvailability: '' });
     const [settings, setSettings] = useState<any>(null);
     const [searchQuery, setSearchQuery] = useState('');
     const [isLoading, setIsLoading] = useState(true);
@@ -1845,12 +1855,6 @@ export const AdsPage: React.FC<PublicProps> = ({ t }) => {
         isArabic,
         'Total Users',
         'عدد المستخدمين'
-    );
-    const statSatisfactionLabel = pickLocalizedCopy(
-        [settings?.statSatisfactionLabel, t?.adsStatSatisfaction],
-        isArabic,
-        'Satisfaction Rate',
-        'نسبة الرضا'
     );
     const statSupportLabel = pickLocalizedCopy(
         [settings?.statSupportLabel, t?.adsStatSupport],
@@ -1923,11 +1927,12 @@ export const AdsPage: React.FC<PublicProps> = ({ t }) => {
             </section>
 
             <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mb-12">
-                <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+                <div className="grid grid-cols-2 lg:grid-cols-3 gap-4">
                     <div className="rounded-2xl bg-white p-5 text-center shadow-lg ring-1 ring-red-100/70"><p className="text-4xl font-black text-red-900">{stats.adsCount}</p><p className="mt-1 text-sm text-red-700">{statAdsLabel}</p></div>
                     <div className="rounded-2xl bg-white p-5 text-center shadow-lg ring-1 ring-red-100/70"><p className="text-4xl font-black text-red-900">{stats.usersCount}</p><p className="mt-1 text-sm text-red-700">{statUsersLabel}</p></div>
-                    <div className="rounded-2xl bg-white p-5 text-center shadow-lg ring-1 ring-red-100/70"><p className="text-4xl font-black text-red-900">{stats.satisfactionRate}%</p><p className="mt-1 text-sm text-red-700">{statSatisfactionLabel}</p></div>
-                    <div className="rounded-2xl bg-white p-5 text-center shadow-lg ring-1 ring-red-100/70"><p className="text-4xl font-black text-red-900">{stats.supportAvailability}</p><p className="mt-1 text-sm text-red-700">{statSupportLabel}</p></div>
+                    {stats.supportAvailability && (
+                        <div className="rounded-2xl bg-white p-5 text-center shadow-lg ring-1 ring-red-100/70"><p className="text-4xl font-black text-red-900">{stats.supportAvailability}</p><p className="mt-1 text-sm text-red-700">{statSupportLabel}</p></div>
+                    )}
                 </div>
             </section>
 
@@ -2176,7 +2181,7 @@ const CourseCard: React.FC<{ course: Course, onPreview?: () => void, onEnroll?: 
     const handleShare = (e: React.MouseEvent, platform: string) => {
         e.stopPropagation();
         const url = `${window.location.origin}/courses/${course.id}`;
-        const text = `Check out "${course.title}" on Betacademy!`;
+        const text = `Check out "${course.title}" on ${getBrandName(t?.lang)}!`;
         
         let shareUrl = '';
         switch(platform) {
@@ -2258,12 +2263,6 @@ const CourseCard: React.FC<{ course: Course, onPreview?: () => void, onEnroll?: 
                     <div className="flex-1">
                         <h3 className="text-lg font-bold text-zinc-900 mb-2 group-hover:text-red-600 transition-colors line-clamp-2">{course.title}</h3>
                         <div className="flex items-center gap-3 mb-2 flex-wrap">
-                            <div className="flex items-center gap-2">
-                                <div className="flex text-yellow-400">
-                                     {[...Array(5)].map((_, i) => <Star key={i} className="w-3 h-3 fill-current" />)}
-                                </div>
-                                <span className="text-xs text-zinc-400 font-medium">(120 Reviews)</span>
-                            </div>
                             {course.duration && (
                                 <div className="flex items-center gap-1 text-xs text-zinc-500">
                                     <Clock className="w-3 h-3" />
@@ -2330,8 +2329,7 @@ export const CoursesPage: React.FC<PublicProps> = ({ t, setView, user, setSelect
         return result;
     }, [courses, selectedCategory, searchQuery]);
     
-    const bestSelling = filteredCourses; 
-    const topRated = [...filteredCourses].reverse();
+    const availableCourses = filteredCourses; 
     const newest = filteredCourses.slice(0, 2);
 
     const handlePreview = (course: Course) => {
@@ -2414,26 +2412,11 @@ export const CoursesPage: React.FC<PublicProps> = ({ t, setView, user, setSelect
                     <section>
                         <div className="flex items-center gap-3 mb-8">
                             <div className="ds-icon-container ds-icon-red"><Zap className="w-6 h-6" /></div>
-                            <h2 className="ds-section-title">{t.bestSelling}</h2>
+                            <h2 className="ds-section-title">{t.availableCourses}</h2>
                         </div>
                         <div className="grid gap-8 md:grid-cols-2 lg:grid-cols-3">
-                            {bestSelling.map((course, idx) => (
+                            {availableCourses.map((course, idx) => (
                                 <ScrollReveal key={`bs-${course.id}`} delay={`${idx * 100}ms`}>
-                                    <CourseCard course={course} onPreview={() => handlePreview(course)} onEnroll={() => handleEnroll(course)} onInstructorClick={() => handleInstructorClick(course)} t={t} darkEnrollButton />
-                                </ScrollReveal>
-                            ))}
-                        </div>
-                    </section>
-
-                    {/* Top Rated Section */}
-                    <section>
-                         <div className="flex items-center gap-3 mb-8">
-                            <div className="ds-icon-container ds-icon-yellow"><Star className="w-6 h-6" /></div>
-                            <h2 className="ds-section-title">{t.topRated}</h2>
-                        </div>
-                        <div className="grid gap-8 md:grid-cols-2 lg:grid-cols-3">
-                            {topRated.map((course, idx) => (
-                                <ScrollReveal key={`tr-${course.id}`} delay={`${idx * 100}ms`}>
                                     <CourseCard course={course} onPreview={() => handlePreview(course)} onEnroll={() => handleEnroll(course)} onInstructorClick={() => handleInstructorClick(course)} t={t} darkEnrollButton />
                                 </ScrollReveal>
                             ))}
@@ -2964,6 +2947,7 @@ export const EnrollmentPage: React.FC<PublicProps> = ({ t, course, onConfirmEnro
 };
 
 export const ServicesPage: React.FC<PublicProps> = ({ t, pageContent, branding }) => {
+    const isArabic = t?.lang === 'ar';
     const structuredContent = useMemo(
         () => parseServicesPageContent(pageContent?.content),
         [pageContent?.content]
@@ -2974,11 +2958,11 @@ export const ServicesPage: React.FC<PublicProps> = ({ t, pageContent, branding }
     const resolvedCards = useMemo(() => {
         return SERVICES.map((service, index) => {
             const entry = structuredContent.cards[index];
-            const title = (entry?.title || '').trim() || service.title;
-            const description = (entry?.description || '').trim() || service.desc;
+            const title = localizeDefault(entry?.title, service.title, isArabic ? service.titleAr : service.title);
+            const description = localizeDefault(entry?.description, service.desc, isArabic ? service.descAr : service.desc);
             return { title, description };
         });
-    }, [structuredContent]);
+    }, [structuredContent, isArabic]);
 
     return (
         <div className="py-24 ds-gradient-bg relative">
@@ -3457,7 +3441,7 @@ export const CareerPage: React.FC<PublicProps> = ({ t, pageContent }) => {
 
     const heroTitle = pageContent?.title || t?.careersHeroTitle || 'Join our global team';
     const heroSubtitle = t?.careersHeroSubtitle || 'Help us redefine learning with a team of builders, educators, and dreamers.';
-    const totalDepartments = departments.length || 3;
+    const totalDepartments = departments.length;
 
     return (
         <div className="ds-gradient-bg min-h-screen text-zinc-900">

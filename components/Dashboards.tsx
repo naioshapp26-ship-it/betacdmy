@@ -5,7 +5,7 @@ import { InlineFieldError, InlineNotification } from './InlineNotification';
 import useTenant from '../hooks/useTenant';
 import { User, UserRole, Course, ViewState, CourseModule, CourseContentItem, RewardsConfig, BlogPost, PaymentRecord, AttendanceRecord, Certificate, Discount, LiveClass, LiveClassStatus, CourseTest, TestQuestion, Notification, StaticPageContent, ServicesPageContentPayload, HomePageContentPayload, CareerJob, CareerApplication, CreditTransaction, CreditRedemptionOption, CreditRedemption, CourseProgress, CourseFinancialSummary, LivePlatformConfig, PaymentGatewayConfig, InstructorPayout, SEOSetting, CourseCategory, SeoOverride, AssignmentSubmission, MediaGalleryItem } from '../types';
 import { gradeAssignment, generateAiText, generateAssignmentDraft, generateCourseStructure, generateImage, generateBlogPost, resetAIConfigCache, fetchResolvedAIConfig } from '../services/geminiService';
-import { SERVICES } from '../constants';
+import { BRAND_NAME, SERVICES } from '../constants';
 import { PieChart, Pie, Cell, ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, LineChart, Line, CartesianGrid, Legend } from 'recharts';
 import { CheckCircle, FileText, Settings, Users, Video, Award, Plus, RefreshCw, MessageSquare, Brain, Sparkles, X, Save, Search, User as UserIcon, Phone, Calendar, Clock, Edit, Trash2, MoreVertical, CreditCard, Layers, Trash, ChevronDown, ChevronRight, BookOpen, Copy, Check, Coins, Flame, Image as ImageIcon, Upload, File, Monitor, Layout, DollarSign, TrendingUp, Shield, GraduationCap, Link, ArrowLeft, ArrowRight, PenTool, Eye, EyeOff, GripVertical, Download, FileSpreadsheet, Tag, Briefcase, Bell, MapPin, Star, Palette } from 'lucide-react';
 import { createLiveClass, updateLiveClassStatus } from '../services/liveClassClient';
@@ -425,7 +425,7 @@ const shareCourse = (
     const courseSlug = (course as any)?.slug;
     const coursePath = courseSlug ? `course/${courseSlug}` : `courses/${course.id}`;
     const courseUrl = `${window.location.origin}/${coursePath}`;
-    const text = `Check out ${course.title} on BetAcademy`;
+    const text = `Check out ${course.title} on ${BRAND_NAME.en}`;
     let shareUrl = '';
     switch (platform) {
         case 'facebook':
@@ -9756,7 +9756,7 @@ export const AdminDashboard: React.FC<DashboardProps> = ({
         () => `betacademy.saas-config.${isMainSite ? 'central' : (subdomain || 'tenant')}`,
         [isMainSite, subdomain]
     );
-    const [academyNameInput, setAcademyNameInput] = useState('Betacademy');
+    const [academyNameInput, setAcademyNameInput] = useState(BRAND_NAME.en);
     const [mediaSettings, setMediaSettings] = useState({ allowDirectUpload: true });
     const [isLoadingMediaSettings, setIsLoadingMediaSettings] = useState(false);
     const [isSavingMediaSettings, setIsSavingMediaSettings] = useState(false);
@@ -12739,15 +12739,15 @@ export const AdminDashboard: React.FC<DashboardProps> = ({
                     }
                     const nextName = typeof payload?.name === 'string' && payload.name.trim()
                         ? payload.name.trim()
-                        : 'Betacademy';
+                        : BRAND_NAME.en;
                     setAcademyNameInput(nextName);
                 })
                 .catch(() => {
-                    setAcademyNameInput('Betacademy');
+                    setAcademyNameInput(BRAND_NAME.en);
                 });
             return;
         }
-        setAcademyNameInput('Betacademy');
+        setAcademyNameInput(BRAND_NAME.en);
     }, [isMainSite, subdomain]);
 
     const handleSaveSaasConfig = async () => {
@@ -17776,7 +17776,7 @@ export const AdminDashboard: React.FC<DashboardProps> = ({
                 const previewAccent = appearanceForm.branding.accentColor || '#f97316';
                 const previewSecondary = appearanceForm.branding.secondaryColor || '#0f172a';
                 const previewHeroLeading = appearanceForm.branding.heroTitleLeading?.trim() || t.heroTitlePre || 'Unlock your potential with';
-                const previewHeroHighlight = appearanceForm.branding.heroTitleHighlight?.trim() || t.heroTitlePost || 'Betacademy';
+                const previewHeroHighlight = appearanceForm.branding.heroTitleHighlight?.trim() || t.heroTitlePost || BRAND_NAME.en;
                 const previewHeroSubtitle = appearanceForm.branding.heroSubtitle?.trim() || t.heroSubtitle || 'The comprehensive LMS platform powered by AI.';
                 const previewBadge = appearanceForm.branding.heroBadge?.trim() || t.breakingNews || 'Update';
                 const previewPrimaryCta = appearanceForm.branding.primaryCtaLabel?.trim() || t.getStarted || 'Get Started';

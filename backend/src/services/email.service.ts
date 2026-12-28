@@ -315,7 +315,7 @@ The LMS Team
     tenantId?: string | null;
     lang?: 'en' | 'ar';
   }): Promise<EmailResult> {
-    const { to, resetLink, siteName = 'Betacademy', expiresMinutes = 60, tenantId = null, lang = 'en' } = options;
+    const { to, resetLink, siteName = 'Naiosh Academy', expiresMinutes = 60, tenantId = null, lang = 'en' } = options;
     
     const isArabic = lang === 'ar';
     const dir = isArabic ? 'rtl' : 'ltr';

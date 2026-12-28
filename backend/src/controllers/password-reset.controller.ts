@@ -179,7 +179,7 @@ export const forgotPassword = async (req: Request, res: Response) => {
     const protocol = getProtocol(req);
     const host = getEffectiveHost(req);
     const resetLink = `${protocol}://${host}/reset-password?token=${encodeURIComponent(rawToken)}`;
-    const siteName = req.tenant?.company_name || 'Betacademy';
+    const siteName = req.tenant?.company_name || 'Naiosh Academy';
     
     // Default to Arabic for tenant subdomains, English for main site
     const lang = req.tenant ? 'ar' : 'en';

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'betacademy-cache-v2';
+const CACHE_NAME = 'naiosh-academy-cache-v1';
 const PRECACHE_URLS = [
   '/',
   '/index.html',
